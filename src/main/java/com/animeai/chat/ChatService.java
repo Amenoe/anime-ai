@@ -59,7 +59,7 @@ public class ChatService {
      * 单轮对话最多允许多少次工具往返。
      *
      * 与记忆窗口大小是一对：窗口按它预留槽位，它则防止失控循环把窗口顶掉。
-     * 取值与 docs/ai-rag-practice-roadmap.md §7 的「maxToolRounds 默认 5」一致。
+     * 取值与 ../anime-chat/docs/AI.md §2.5 的「maxToolRounds 默认 5」一致。
      */
     private static final int MAX_TOOL_ROUNDS = 5;
 

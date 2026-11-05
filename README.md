@@ -1,25 +1,28 @@
 # anime-ai
 
 番剧 AI 服务（Java / Spring Boot）。为 `anime-chat` 提供对话助手与检索能力，
-是位于 `anime-chat`（Vue 前端）与 `anime-chat-server`（NestJS 业务后端）之后的第三个服务。
+是位于 `anime-chat` 单仓（`client/` 前端 + `server/` NestJS 后端）之后的独立服务。
 
-跨仓文档在工作区根目录 `docs/`：
+跨仓文档在 `../anime-chat/docs/`（随主仓维护，本仓不再保留副本）：
 
-- `docs/ai-rag-practice-roadmap.md` — 能力建设路线与里程碑（M1…M6）
-- `docs/ai-chat-tech-stack.md` — 对话工具技术栈与 SSE 协议
-- `docs/PROJECT_MEMORY.md` — 任务看板与修复记录
+- [`AI.md`](../anime-chat/docs/AI.md) — AI 系统：调用链、SSE、工具、RAG 与规划
+- [`api-contract.md`](../anime-chat/docs/api-contract.md) §4 — 对前端/网关的接口契约
+- [`PROJECT_MEMORY.md`](../anime-chat/docs/PROJECT_MEMORY.md) — 任务看板与修复记录
 
-## 当前进度：M1（链路打通，不含 RAG）
+## 当前进度：M2 已验收 + 系列级知识
 
 已实现：
 
 - `POST /internal/ai/chat` — SSE 流式对话（DeepSeek）
-- 工具调用：`browse_anime`（榜单浏览）+ `search_anime`（标题检索）
-- 服务间共享令牌鉴权
-- **无状态**：会话历史由上游 MySQL 提供，本服务不保留上下文
-- Bangumi 客户端 + 真实接口测试
+- 5 个工具：`browse_anime` / `search_anime` / `search_knowledge` /
+  `series_outline` / `find_character_episodes`
+- **RAG（M2）**：Qdrant + BGE-M3 + 3000 条语料；`hybrid` 检索策略
+  Hit Rate@10 100% / MRR 0.8056（评估见 `eval/README.md`）
+- 系列级知识：TMDB 分集简介（「前两季讲了什么」「角色第几集出现」）
+- 话题范围守卫（fail-open，越界不调模型、0 token）
+- 服务间共享令牌鉴权；**无状态**（会话历史由上游 MySQL 提供）
 
-未实现（M2 起）：向量检索、Qdrant、embedding、评估脚本。
+> 完整架构、SSE 协议、检索策略与待办见 [`AI.md`](../anime-chat/docs/AI.md)。
 
 ## 请求契约
 
@@ -145,7 +148,7 @@ curl -X POST http://127.0.0.1:8013/internal/retrieve \
 
 ## SSE 事件协议
 
-前端是手写 `fetch` + `ReadableStream` 解析的，这是两端的契约（详见 `docs/ai-chat-tech-stack.md` §4.5）：
+前端是手写 `fetch` + `ReadableStream` 解析的，这是两端的契约（详见 `../anime-chat/docs/AI.md` §2.2）：
 
 ```
 event:text-delta    data:{"text":"..."}
@@ -172,7 +175,7 @@ event:done          data:{"conversationId":"...","finishReason":"STOP"}
 会出现「憨豆先生动画版」。所以**题材发现必须走 `browse_anime`，不能走 `search_anime`**。
 
 这条实测结论也修正了早期文档里「Bangumi 结构化过滤足以覆盖找番需求」的假设 —— 详见
-`docs/ai-rag-practice-roadmap.md`。
+`../anime-chat/docs/AI.md`。
 
 ## 已知坑（都已处理，改动时别踩回去）
 

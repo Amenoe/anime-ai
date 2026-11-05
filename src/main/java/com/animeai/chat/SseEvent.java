@@ -1,7 +1,7 @@
 package com.animeai.chat;
 
 /**
- * SSE 事件名。协议与 docs/ai-chat-tech-stack.md §4.5 一致。
+ * SSE 事件名。协议与 ../anime-chat/docs/AI.md §2.2 一致。
  *
  * <p>前端是**手写** fetch + ReadableStream 解析的，所以这份协议是两端的唯一契约：
  * 新增事件时前端遇到未知 event 会忽略，因此可以向后兼容地扩展。

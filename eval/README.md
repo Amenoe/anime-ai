@@ -52,10 +52,10 @@ python3 eval/measure_import.py      # 验收⑤冷启动吞吐（抽样真实语
 | ② 查询结果合理 | ✅ 12 条 golden set：Hit Rate@10 = **91.7%**，MRR = **0.6285** |
 | ③ 幂等 | ✅ 重复导入 `upserted=0`（`verify_ingest.py`） |
 | ④ 增量 | ✅ 改一条只更新该条 `upserted=1`（`verify_ingest.py`） |
-| ⑤ 冷启动耗时与花费 | ✅ 实测 300 条 / 161650 字 / **3.2s**（11ms/条），外推 3000 条 ≈ 0.5 分钟 |
+| ⑤ 冷启动耗时与花费 | ✅ 实测 300 条 / 161650 字 / **3.2s**（11ms/条）；**3000 条完整导入 2026-10-22 实测约 3 分 42 秒**（含 Bangumi 分页限速，见下） |
 
 > ⑤ 的耗时数字取决于 SiliconFlow 当时速度与网络，换时间跑会有出入；
-> 花费见 `docs/ai-rag-practice-roadmap.md` §3.6② 的 token 估算（按字符规模核对过）。
+> 花费见 `../anime-chat/docs/AI.md` §2.5 的 token 估算（按字符规模核对过）。
 
 ## 基线（2026-10-14，Bangumi 排名前 3000 条语料）
 

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-本文件为在 `anime-ai` 仓库协作的 AI 编码助手提供通用工作规则与项目导览。跨仓约定见工作区根目录 `docs/`。
+本文件为在 `anime-ai` 仓库协作的 AI 编码助手提供通用工作规则与项目导览。跨仓文档见 `../anime-chat/docs/`（`AI.md` 为 AI 工程入口）。
 
 ## AI 助手通用规则
 
@@ -91,7 +91,7 @@ cp .env.example .env   # 然后填 AI_CHAT_API_KEY
   曾经只给 `/chat` 加校验、漏了 `/ping`，配了令牌后探测接口依然匿名可用。
 
 6. **SSE 协议是前后端契约**，改事件名/字段要同步改：
-  `docs/ai-chat-tech-stack.md` §4.5、本仓 `SseEvent`、前端解析器。
+  `../anime-chat/docs/AI.md` §2.2、本仓 `SseEvent`、前端解析器。
   新增事件时保持前端「忽略未知事件」的容错，才能向后兼容。
 
 7. **话题范围守卫（`TopicScopeGuard`）：拒答是 fail-open 的，别把它改成「猜得更准」**
@@ -147,5 +147,5 @@ cp .env.example .env   # 然后填 AI_CHAT_API_KEY
 
 - 已实现 Qdrant REST 接入（集合 `anime_knowledge`）、BGE-M3 批量 embedding、内容 hash 增量导入、Bangumi/MySQL 语料加载、纯检索 `/internal/retrieve` 与 `search_knowledge` 工具。
 - 启用需配置 `AI_EMBEDDING_API_KEY` 并启动 `docker-compose.rag.yml` 中的 Qdrant；本机 MySQL 导入还需配置 `AI_CORPUS_JDBC_URL`。不配 embedding 时 M1 仍可单独启动。
-- `/internal/retrieve` 与对话生成分离，供 M3 评估脚本直接调用；端点协议和命令见本仓 `README.md` 与 `docs/ai-rag-practice-roadmap.md` §3.6。
+- `/internal/retrieve` 与对话生成分离，供 M3 评估脚本直接调用；端点协议和命令见本仓 `README.md` 与 `../anime-chat/docs/AI.md` §3.4。
 - 2026-10-01 本地 SiliconFlow key 与 Qdrant 已验证：Bangumi 3000 条成功入库，作品名检索有命中，未变化文档重跑返回 `upserted=0`。语义召回质量仍需 M3 golden set 量化，不要把 smoke test 当作召回质量达标证明。

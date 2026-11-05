@@ -19,7 +19,7 @@ import org.springframework.beans.factory.ObjectProvider;
 /**
  * 暴露给大模型的番剧检索工具。
  *
- * <p>设计原则（见 docs/ai-rag-practice-roadmap.md §2）：
+ * <p>设计原则（见 ../anime-chat/docs/AI.md §2.3）：
  * 「找番」这类**结构化**查询走 Bangumi API，不需要向量检索。
  * RAG 只用来解决 API 覆盖不到的问题（模糊回忆、台词定位、站内记录）。
  */
