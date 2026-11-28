@@ -57,8 +57,15 @@ public record AiProperties(
      */
     public record Retrieval(String strategy, Boolean enabled) {}
 
-    /** 本地 anime 表连接；不配置 jdbc-url 时不启用自动入库。 */
-    public record Corpus(String jdbcUrl, String username, String password, Integer batchSize) {}
+    /**
+     * 本地 anime 表连接与语料构造参数；不配置 jdbc-url 时不启用 MySQL 入库。
+     *
+     * @param metaTagsWeight 检索文本中 {@code meta_tags} 的重复权重（1–3，默认 2）。
+     *                       负结果② 表明语料去重后 MRR 反而下降（0.8056 → 0.6974），
+     *                       故通过显式重复做可控 term weighting，便于 A/B 对照。
+     */
+    public record Corpus(
+            String jdbcUrl, String username, String password, Integer batchSize, Integer metaTagsWeight) {}
 
     /** Bangumi 公开 API。 */
     public record Bangumi(String baseUrl, String userAgent, Duration timeout) {}

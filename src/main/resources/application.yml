@@ -81,6 +81,8 @@ ai:
     username: ${AI_CORPUS_DB_USERNAME:}
     password: ${AI_CORPUS_DB_PASSWORD:}
     batch-size: ${AI_CORPUS_BATCH_SIZE:64}
+    # meta_tags 显式重复权重（1-3，默认 2）；设为 1 可还原无加权基线做对照实验
+    meta-tags-weight: ${AI_CORPUS_META_TAGS_WEIGHT:2}
 
   # Bangumi 公开 API（需带 User-Agent）
   bangumi:

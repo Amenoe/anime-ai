@@ -86,18 +86,30 @@ public class CorpusLoader {
             }
             List<BangumiClient.Subject> subjects = bangumi.browseKnowledgeSubjects(Math.min(100, limit - offset), offset);
             if (subjects.isEmpty()) break;
-            for (BangumiClient.Subject subject : subjects) documents.add(toDocument(subject));
+            int weight = resolveMetaTagsWeight();
+            for (BangumiClient.Subject subject : subjects) documents.add(toDocument(subject, weight));
             if (subjects.size() < 100) break;
         }
         return documents;
     }
 
-    private static KnowledgeDocument toDocument(BangumiClient.Subject subject) {
+    private int resolveMetaTagsWeight() {
+        Integer configured = props.corpus() == null ? null : props.corpus().metaTagsWeight();
+        if (configured == null) return 2;
+        return Math.max(1, Math.min(configured, 3));
+    }
+
+    static KnowledgeDocument toDocument(BangumiClient.Subject subject, int metaTagsWeight) {
         String name = text(subject.name());
         String nameCn = text(subject.nameCn());
         List<String> tags = subject.tags() == null ? List.of() : subject.tags().stream()
                 .map(BangumiClient.Tag::name).filter(value -> value != null && !value.isBlank()).toList();
         List<String> metaTags = subject.metaTags() == null ? List.of() : subject.metaTags();
+        int weight = Math.max(1, Math.min(metaTagsWeight, 3));
+        List<String> weightedMetaTags = new ArrayList<>(metaTags.size() * weight);
+        for (int i = 0; i < weight; i++) {
+            weightedMetaTags.addAll(metaTags);
+        }
         String summary = text(subject.summary());
         int year = year(subject.date());
         Double rating = subject.rating() == null ? null : subject.rating().score();
@@ -105,7 +117,7 @@ public class CorpusLoader {
         String cover = subject.images() == null ? null : subject.images().small();
         String content = "[标题] " + (nameCn.isBlank() ? name : nameCn)
                 + (nameCn.isBlank() || nameCn.equals(name) ? "" : " / " + name)
-                + "\n[类型] 动画 " + String.join("、", metaTags)
+                + "\n[类型] 动画 " + String.join("、", weightedMetaTags)
                 + "\n[标签] " + String.join("、", tags)
                 + "\n[年份] " + year + " [评分] " + (rating == null ? "" : rating)
                 + " [排名] " + (rank == null ? "" : rank)
@@ -115,6 +127,7 @@ public class CorpusLoader {
         payload.put("name", name.isBlank() ? nameCn : name);
         payload.put("name_cn", nameCn.isBlank() ? name : nameCn);
         payload.put("tags", tags);
+        // payload 保持原始 meta_tags，不重复，避免污染结构化过滤与前端展示
         payload.put("meta_tags", metaTags);
         payload.put("year", year);
         payload.put("rating", rating);
