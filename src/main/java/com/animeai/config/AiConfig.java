@@ -35,10 +35,7 @@ public class AiConfig {
                 .build();
     }
 
-    /**
-     * 向量模型：M1 用不到，只有配了 api-key 才创建。
-     * 这样 M1 只配 DeepSeek key 就能跑（SiliconFlow 的 key 到 M2 再补）。
-     */
+    /** 向量模型（可选）：仅在配置了 ai.embedding.api-key 时创建，未配置时只运行对话链路。 */
     @Bean
     @ConditionalOnExpression("'${ai.embedding.api-key:}' != ''")
     public EmbeddingModel embeddingModel(AiProperties props) {

@@ -15,7 +15,7 @@
   <artifactId>anime-ai</artifactId>
   <version>0.0.1-SNAPSHOT</version>
   <name>anime-ai</name>
-  <description>AI 服务：番剧对话助手与 RAG 检索（M1：SSE 对话 + 工具调用）</description>
+  <description>AI 服务：番剧对话助手与 RAG 检索</description>
 
   <properties>
     <java.version>21</java.version>
@@ -24,13 +24,7 @@
 
   <dependencyManagement>
     <dependencies>
-      <!--
-        一个 BOM 管住 LangChain4j 的 GA 与 beta 两套版本：
-          langchain4j.stable.version = 1.20.0
-          langchain4j.beta.version   = 1.20.0-beta30
-        Qdrant 接入、Spring starter、本地 embedding、ONNX 重排都在 beta 线上，
-        M2 引入 langchain4j-qdrant 时无需再手工指定版本。
-      -->
+      <!-- 用 BOM 统一管理 LangChain4j 核心与 OpenAI 适配版本 -->
       <dependency>
         <groupId>dev.langchain4j</groupId>
         <artifactId>langchain4j-bom</artifactId>
@@ -61,7 +55,7 @@
       <artifactId>langchain4j-open-ai</artifactId>
     </dependency>
 
-    <!-- M2：语料从 anime 表读取；连接只在显式配置 corpus.jdbc-url 时启用。 -->
+    <!-- 语料读取 MySQL anime 表，仅在显式配置 ai.corpus.jdbc-url 时启用 -->
     <dependency>
       <groupId>com.mysql</groupId>
       <artifactId>mysql-connector-j</artifactId>
@@ -87,13 +81,9 @@
         <artifactId>spring-boot-maven-plugin</artifactId>
       </plugin>
       <!--
-        刻意不在这里配 maven-compiler-plugin：父 POM 已按 java.version=21 配好编译目标。
-        曾在这里加过 enable preview 的编译参数，后果不是「没生效」而是 mvn clean compile 直接失败：
-        「源发行版 21 与 enable preview 一起使用时无效（仅发行版 25 支持预览语言功能）」
-        —— 预览特性绑定具体 JDK 版本，JDK 25 的 javac 不能为 source 21 启用它。
-        更隐蔽的是 target 里已有旧 class 时 Maven 会跳过增量编译，
-        于是 mvn package / mvn test 看起来全绿，直到有人改了源文件或 clean 才炸。
-        结论：判断编译是否通过必须用 mvn clean，不要拿不带 clean 的输出下结论。
+        不配 maven-compiler-plugin：父 POM 已按 java.version=21 配置编译目标。
+        注意不要启用 enable-preview（JDK 25 的 javac 不能为 source 21 启用预览特性）；
+        且验证编译必须带 clean（mvn clean compile），避免 target 旧 class 掩盖编译错误。
       -->
     </plugins>
   </build>

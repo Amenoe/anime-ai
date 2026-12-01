@@ -166,7 +166,7 @@ public class TmdbClient {
     }
 
     // ── 响应模型（只声明用到的字段，其余忽略）──────────────────
-    // 注意：这里必须用 Jackson 2 的注解，与 LangChain4j 同源（见 CLAUDE.md「Jackson 2/3 并存」）
+    // 注意：这里必须用 Jackson 2 的注解，与 LangChain4j 同源（见 Json.java / AGENTS.md「Jackson 2/3 并存」）
 
     @com.fasterxml.jackson.annotation.JsonIgnoreProperties(ignoreUnknown = true)
     public record SearchResponse(List<SeriesHit> results) {}

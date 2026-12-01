@@ -7,26 +7,15 @@ spring:
     name: anime-ai
   web:
     error:
-      # ⚠️ Spring Boot 4 把 server.error.* 迁到了 spring.web.error.*，
-      # 旧名被标记为 deprecation level=error，写了**静默不生效**（实测踩过：
-      # 写成 server.error.include-message 后响应体依然只有
-      # {"status":400,"error":"Bad Request"}，完全看不出原因）。
-      # 本服务只被 anime-chat-server 在内网调用，不是公开接口，
-      # 带出 message 是为了排障：否则「语料源返回 0 条」与
-      # 「jdbc URL 的 characterEncoding 写错」在响应体里长得一模一样。
+      # Spring Boot 4 已将 server.error.* 迁至 spring.web.error.*（旧名静默失效）。
+      # 本服务仅限 anime-chat/server 内网调用，输出错误 message 便于排障。
       include-message: always
   threads:
     virtual:
       enabled: true
 
-  # 读项目根目录的 .env（KEY=VALUE）。
-  #
-  # 之前只能靠 shell `export`，与另两个仓（dotenv 读 .env.development）体验不一致，
-  # 重启终端就丢。这里用 Boot 自带的 config data 机制加载，零额外依赖；
-  # `optional:` 保证没有 .env 时也能启动（例如生产上只用真实环境变量）。
-  #
-  # ⚠️ .env 必须放在**进程工作目录**下：`mvn spring-boot:run` 会在项目根目录找；
-  #    若在别处运行 jar，需改用绝对路径 file:/path/to/.env[.properties]。
+  # 从当前工作目录加载 .env（不存在时忽略，生产可直接注入环境变量）。
+  # 若不在项目根目录运行 jar，需改为绝对路径 file:/path/to/.env[.properties]。
   config:
     import: optional:file:.env[.properties]
 
@@ -43,18 +32,17 @@ ai:
     model: ${AI_CHAT_MODEL:deepseek-flash}
     temperature: 0.7
     timeout: 60s
-    # 单会话保留的消息条数（超出后丢弃最早的，控制上下文与成本）
+    # 预留字段（当前对话历史窗口由 NestJS 侧控制）
     max-messages: 20
 
-  # 向量模型：SiliconFlow BGE-M3（OpenAI 兼容）
-  # 只有配了 api-key 才会创建 EmbeddingModel bean —— M1 不需要它
+  # 向量模型：SiliconFlow BGE-M3（仅在配置 api-key 时创建 EmbeddingModel bean）
   embedding:
     base-url: ${AI_EMBEDDING_BASE_URL:https://api.siliconflow.cn/v1}
     api-key: ${AI_EMBEDDING_API_KEY:}
     model: ${AI_EMBEDDING_MODEL:BAAI/bge-m3}
     dimensions: 1024
 
-  # M2：Qdrant REST API。默认使用本机 docker-compose 暴露的 6333 端口。
+  # Qdrant REST API（默认连本机 docker-compose 6333 端口）
   qdrant:
     base-url: ${AI_QDRANT_URL:http://127.0.0.1:6333}
     collection: ${AI_QDRANT_COLLECTION:anime_knowledge}
@@ -75,7 +63,7 @@ ai:
     # 用途：供应商限流/欠费时保住对话主链路，不必回滚发布。
     enabled: ${AI_RETRIEVAL_ENABLED:true}
 
-  # M2：只读 anime 表。未配置时仍可启动 M1；配置后可调用 ingest 接口。
+  # 只读 MySQL 语料源（未配置时默认从 Bangumi 拉取语料）
   corpus:
     jdbc-url: ${AI_CORPUS_JDBC_URL:}
     username: ${AI_CORPUS_DB_USERNAME:}

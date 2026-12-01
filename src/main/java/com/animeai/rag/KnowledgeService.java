@@ -20,21 +20,10 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.stereotype.Service;
 
 /**
- * M2 的知识库服务：负责把文本转换成向量、写入 Qdrant，并执行纯向量检索。
+ * 知识库服务：负责番剧语料向量化入库（Qdrant）、语义/混合检索，以及按 subject_id 查题材标签。
  *
- * <p>一次完整的 RAG 数据流是：
- * <ol>
- *   <li>{@link KnowledgeDocument} 保存原始文本和业务元数据；</li>
- *   <li>{@link EmbeddingModel} 把文本转换成 1024 维 BGE-M3 向量；</li>
- *   <li>{@link QdrantClient} 将向量和 payload 写入 {@code anime_knowledge} 集合；</li>
- *   <li>查询文本也经过同一个 embedding 模型，再让 Qdrant 按 Cosine 相似度返回 top-k。</li>
- * </ol>
- *
- * <p>这里不调用聊天模型，也不拼接 prompt。这样 {@code /internal/retrieve} 可以单独用于
- * M3 的 Hit Rate、MRR 等离线评估，聊天生成只是它的一个上层使用者。
- *
- * <p>M2 的一部番剧简介就是一个完整语义单元，因此不在这里做 chunking。长文本的切分留给
- * 后续字幕和群聊语料阶段。
+ * <p>数据流：文本 → BGE-M3 1024 维向量 → Qdrant {@code anime_knowledge}（单部番剧简介为完整语义单元，不做 chunking）。
+ * 本服务不调用聊天模型，方便 {@code /internal/retrieve} 独立运行离线评估。
  */
 @Service
 @ConditionalOnBean(EmbeddingModel.class)
@@ -46,9 +35,7 @@ public class KnowledgeService {
     private final AiProperties props;
 
     /*
-     * 检索策略名。**做成请求参数而不是编译期常量**：这三条的取舍必须用同一份 golden set
-     * 对照测量来决定（eval/run_eval.py --strategy），靠直觉选一定选错 —— 本仓实测过
-     * 「看起来该有用的改动」反而让指标下降。
+     * 4 种检索策略名，支持按请求切换以便在同一份 golden set 上跑对照实验（eval/run_eval.py --strategy）。
      */
     public static final String STRATEGY_VECTOR = "vector";
     public static final String STRATEGY_HYBRID = "hybrid";
@@ -119,7 +106,6 @@ public class KnowledgeService {
         prepare();
         int batchSize = Math.max(1, Math.min(props.corpus().batchSize(), 128));
         Map<Long, String> oldHashes = new LinkedHashMap<>();
-        // 先批量查询已有指纹，避免为了判断增量而逐条请求 Qdrant。
         for (int start = 0; start < documents.size(); start += batchSize) {
             List<KnowledgeDocument> batch = documents.subList(start, Math.min(start + batchSize, documents.size()));
             List<Long> ids = batch.stream().map(KnowledgeDocument::subjectId).toList();
@@ -127,7 +113,6 @@ public class KnowledgeService {
         }
         int embedded = 0;
         for (int start = 0; start < documents.size(); start += batchSize) {
-            // 内容 hash 未变化的条目复用已有向量；变化条目才重新 embedding。
             List<KnowledgeDocument> batch = documents.subList(start, Math.min(start + batchSize, documents.size())).stream()
                     .filter(document -> !hash(document.text()).equals(oldHashes.get(document.subjectId())))
                     .toList();
@@ -141,7 +126,6 @@ public class KnowledgeService {
                 Map<String, Object> payload = new HashMap<>(document.payload());
                 payload.put("subject_id", document.subjectId());
                 payload.put("text", document.text());
-                // content_hash 放进 payload，下一次导入时可以直接从 Qdrant 判断是否需要更新。
                 payload.put("content_hash", hash(document.text()));
                 points.add(new QdrantClient.KnowledgePoint(document.subjectId(), vectors.get(i).vector(), payload));
             }
@@ -152,11 +136,10 @@ public class KnowledgeService {
     }
 
     /**
-     * 对查询文本做向量检索（默认策略 {@link #STRATEGY_VECTOR}）。
+     * 按配置策略检索（默认 {@code ai.retrieval.strategy}，未配时回落 {@link #DEFAULT_STRATEGY}）。
      *
-     * <p>查询必须使用和入库相同的 embedding 模型，否则向量空间不一致，分数没有意义。
-     * {@code topK} 被限制在 1 到 50，避免调用方一次拉取过多上下文；年份、评分和公共标签
-     * 等结构化条件会由 {@link QdrantClient} 转为 Qdrant 的 pre-filter，在召回前过滤。
+     * <p>查询必须复用入库时的同一 embedding 模型；{@code topK} 限制在 1–50；
+     * 年份、评分和公共标签由 {@link QdrantClient} 转为 Qdrant pre-filter。
      */
     public List<KnowledgeHit> retrieve(String query, int topK, Map<String, Object> filters) {
         return retrieve(query, topK, filters, configuredStrategy());
@@ -237,12 +220,8 @@ public class KnowledgeService {
     /**
      * 查询分解 + RRF（Reciprocal Rank Fusion）融合。
      *
-     * <p>为什么需要：实测「催泪 家族 治愈」召回不到 CLANNAD，而**去掉「家族」只用
-     * 「催泪 治愈」立刻回到 rank=5** —— 多词查询里某个"强特征词"会把向量方向带偏、
-     * 压掉其余信号。拆成子查询各自检索再融合，让每个词都保留自己的发言权。
-     *
-     * <p>RRF 只用**排名**不用原始分数，因此不受各子查询分数尺度不一致的影响，
-     * 这正是它比「相似度加权平均」更稳的原因。
+     * <p>初衷是拆分多词查询避免单个强特征词带偏向量，但实测纯 RRF 会放大噪音词稀释目标
+     * （指标反降，见 {@link #DEFAULT_STRATEGY}），当前仅保留供离线对照实验。
      */
     private List<KnowledgeHit> retrieveRrf(String query, int limit, Map<String, Object> filters) {
         return fuse(subQueries(query), limit, filters, null);

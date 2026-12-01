@@ -17,7 +17,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
-/** M2 管理入口：索引构建和纯检索与生成链路分离。 */
+/** RAG 管理入口：索引构建与纯检索，与对话生成链路解耦。 */
 @RestController
 @RequestMapping("/internal")
 @ConditionalOnExpression("'${ai.embedding.api-key:}' != ''")
@@ -58,13 +58,7 @@ public class KnowledgeController {
         List<KnowledgeDocument> documents = suppliedDocuments
                 ? request.documents()
                 : useBangumi ? corpus.loadFromBangumi(request.limit()) : corpus.loadFromMySql(request.limit());
-        /*
-         * 0 条**不该被当成一次成功的导入**。
-         * 本地 anime 表为空、jdbc-url 配了但库是空的、Bangumi 不可达，都会走到这里，
-         * 而它返回的 upserted=0 与「幂等跳过」长得**一模一样**（区别只在 loaded=0）——
-         * 实测踩过：.env.example 里那行 AI_CORPUS_JDBC_URL 模板一旦被取消注释，
-         * 而 anime 表是空的，导入就“成功”地什么也没导。
-         */
+        // 0 条必须报错，避免与「全部命中 hash 幂等跳过（upserted=0）」混淆
         if (documents.isEmpty()) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
@@ -74,9 +68,8 @@ public class KnowledgeController {
     }
 
     /**
-     * @param strategy 检索策略，**留空即 vector**（向后兼容）。可选 vector / hybrid / rrf /
-     *                 hybrid-rrf。做成参数是为了能在同一份语料上跑对照实验，
-     *                 而不是改代码重启逐次试。
+     * @param strategy 检索策略，留空时走 {@code ai.retrieval.strategy}（默认 {@code hybrid}）。
+     *                 可选 vector / hybrid / rrf / hybrid-rrf，便于同一语料跑对照实验。
      */
     public record RetrieveRequest(
             @NotBlank String query, Integer topK, Map<String, Object> filters, String strategy) {}

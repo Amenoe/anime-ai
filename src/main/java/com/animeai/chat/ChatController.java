@@ -20,7 +20,7 @@ import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 /**
- * 内部 AI 接口，仅供 anime-chat-server（NestJS）转发调用，不对外暴露。
+ * 内部 AI 接口，仅供 anime-chat/server（NestJS）转发调用，不对外暴露。
  *
  * <p>之所以是 POST + SSE 而不是 GET：前端用 fetch + ReadableStream 手写解析，
  * 请求体里要带 conversationId 与用户消息；GET 只能塞查询串，既难读也有长度限制。

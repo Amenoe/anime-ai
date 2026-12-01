@@ -9,18 +9,13 @@ import jakarta.validation.constraints.Size;
 /**
  * 对话请求。
  *
- * <p><b>本服务无状态</b>：会话历史由上游（anime-chat-server 的 MySQL）持有，
- * 每次请求把窗口内的历史一并带过来。这样做的好处是：
- * <ul>
- *   <li>历史只有一个权威来源，不会出现「本服务重启后忘了、但界面还显示着」的不一致；</li>
- *   <li>本服务可以随时重启/多实例部署，不需要粘性会话。</li>
- * </ul>
+ * <p><b>本服务无状态</b>：会话历史由上游（anime-chat/server 的 MySQL）持有，
+ * 每次请求把窗口内的历史一并带过来，保证单一权威来源并支持随时重启/多实例。
  *
- * @param messages 完整消息列表（含本轮用户消息），最后一条必须是 user
- * @param message  单轮便捷写法；仅在没有 messages 时使用，等价于只有一条 user 消息
- * @param userAnime 用户的站内追番摘要（由 NestJS 拼好传过来）。
- *                  <b>为什么由上游传而不是本服务去查</b>：本仓不碰业务库
- *                  （见 AGENTS.md 的架构边界），追番是用户业务数据，归属 NestJS。
+ * @param conversationId 会话 ID，留空时由本服务生成 UUID
+ * @param messages       完整消息列表（含本轮用户消息），最后一条必须是 user
+ * @param message        单轮便捷写法；仅在没有 messages 时使用，等价于只有一条 user 消息
+ * @param userAnime      用户的站内追番摘要（由 NestJS 拼好传入；本仓不直接访问业务库）
  */
 public record ChatRequest(
         @Size(max = 64, message = "conversationId 过长") String conversationId,

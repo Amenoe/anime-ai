@@ -17,11 +17,12 @@ import org.springframework.stereotype.Component;
 import org.springframework.beans.factory.ObjectProvider;
 
 /**
- * 暴露给大模型的番剧检索工具。
- *
- * <p>设计原则（见 ../anime-chat/docs/AI.md §2.3）：
- * 「找番」这类**结构化**查询走 Bangumi API，不需要向量检索。
- * RAG 只用来解决 API 覆盖不到的问题（模糊回忆、台词定位、站内记录）。
+ * 暴露给大模型的 5 个番剧工具（见 ../anime-chat/docs/AI.md §2.3）：
+ * <ul>
+ *   <li>Bangumi 结构化查询：{@code browse_anime} / {@code search_anime}</li>
+ *   <li>向量语义检索：{@code search_knowledge}（模糊回忆、剧情/氛围描述）</li>
+ *   <li>TMDB 分集检索：{@code series_outline} / {@code find_character_episodes}</li>
+ * </ul>
  */
 @Component
 public class AnimeTools {
@@ -91,14 +92,9 @@ public class AnimeTools {
             log.warn("search_knowledge 被调用但 embedding 未配置");
             return List.of();
         }
-        /*
-         * 两级降级，因为**检索是增强功能，不能拖垮对话主链路**：
-         *   1. 配置层 kill switch（ai.retrieval.enabled=false）——供应商限流/欠费时
-         *      主动关掉，不必回滚发布；而且明确不调 embedding，连钱都不花。
-         *   2. 运行层兜底 —— Qdrant 挂了、embedding 超时、解析失败等任何异常，
-         *      都降级成「没搜到」。模型会如实说没找到，用户仍能正常对话。
-         * 没有第 2 层时，一次 Qdrant 抖动就会让整轮对话 500。
-         */
+        // 两级降级：检索是增强能力，不能拖垮对话主链路。
+        // 1) ai.retrieval.enabled=false 时直接跳过（不消耗 embedding）；
+        // 2) 运行时任何异常降级为空结果，避免 Qdrant/embedding 抖动导致整轮对话 500。
         if (props.retrieval() != null && Boolean.FALSE.equals(props.retrieval().enabled())) {
             log.warn("search_knowledge 已被 ai.retrieval.enabled=false 关闭，跳过检索");
             return List.of();
@@ -200,12 +196,7 @@ public class AnimeTools {
         return (limit == null || limit <= 0) ? DEFAULT_LIMIT : Math.min(limit, MAX_LIMIT);
     }
 
-    /**
-     * 保证 keyword 非空。
-     *
-     * <p>Bangumi 的搜索接口对空 keyword 直接返回 400，而模型很容易生成空串
-     * （例如用户只说「推荐点动漫」时）。这里兜底成宽泛词，避免整轮失败。
-     */
+    /** Bangumi 空关键词会直接 400，兜底为宽泛词。 */
     private static String resolveKeyword(String keyword) {
         return (keyword == null || keyword.isBlank()) ? FALLBACK_KEYWORD : keyword.trim();
     }

@@ -15,7 +15,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 
-/** 从现有 anime 表构造 M2 文档；不写业务库。 */
+/** 从 Bangumi（默认）或只读 MySQL {@code anime} 表构造检索文档；不写业务库。 */
 @Component
 public class CorpusLoader {
     private final AiProperties props;

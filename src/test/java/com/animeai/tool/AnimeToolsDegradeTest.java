@@ -54,7 +54,6 @@ class AnimeToolsDegradeTest {
 
     @Test
     void 检索抛异常时降级为空结果而不是让对话失败() {
-        // 模拟 Qdrant 挂掉：retrieve 直接抛异常
         KnowledgeService broken = new KnowledgeService(null, null, props(true)) {
             @Override
             public List<KnowledgeHit> retrieve(String query, int topK, Map<String, Object> filters) {
@@ -70,7 +69,6 @@ class AnimeToolsDegradeTest {
 
     @Test
     void kill_switch关闭时不调用检索也不花钱() {
-        // 如果 kill switch 没生效，这里会因为 retrieve 被调用而抛异常
         KnowledgeService shouldNotBeCalled = new KnowledgeService(null, null, props(false)) {
             @Override
             public List<KnowledgeHit> retrieve(String query, int topK, Map<String, Object> filters) {
@@ -115,7 +113,6 @@ class AnimeToolsDegradeTest {
         KnowledgeService working = new KnowledgeService(null, null, props(true)) {
             @Override
             public List<KnowledgeHit> retrieve(String query, int topK, Map<String, Object> filters) {
-                // 断言实际传入的 topK 已被夹紧
                 assertThat(topK).isBetween(1, 20);
                 return List.of();
             }

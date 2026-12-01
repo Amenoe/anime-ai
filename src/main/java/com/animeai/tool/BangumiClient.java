@@ -44,9 +44,8 @@ public class BangumiClient {
     /** 条目类型：2 = 动画 */
     private static final int TYPE_ANIME = 2;
 
-    /** 简介截断长度：整段简介进上下文会浪费 token，检索展示也用不到那么长 */
+    /** 简介截断长度：控制上下文 token 开销 */
     private static final int MAX_SUMMARY_CHARS = 120;
-    /** 标签只保留前几个 */
     private static final int MAX_TAGS = 5;
 
     /**
@@ -149,12 +148,9 @@ public class BangumiClient {
     /**
      * 浏览动画条目：{@code GET /v0/subjects}。
      *
-     * <p><b>这是「推荐番剧」的正确入口</b>，实测质量远高于关键词搜索：
-     * {@code sort=rank} 会返回真正的经典高分作品（攻壳机动队 9.2、星际牛仔 9.1、命运石之门 8.8），
-     * 配合 {@code year}/{@code month} 可精确到某季新番。
-     *
-     * <p>原因见 {@link #searchSubjects} 的说明：关键词搜索只能做标题匹配，
-     * 「按标签发现」这条路在 Bangumi 搜索接口上是走不通的。
+     * <p><b>推荐番剧的首选入口</b>（质量远高于关键词搜索）：
+     * {@code sort=rank} 返回经典高分榜，配合 {@code year}/{@code month} 可精确到某季新番；
+     * 而 {@link #searchSubjects} 的 keyword 仅做标题字面匹配，不适合按题材发现。
      *
      * @param year  放送年份，可空
      * @param month 放送月份（1-12），可空；仅在给了 year 时有意义
@@ -183,7 +179,6 @@ public class BangumiClient {
                         })
                         .retrieve()
                         .body(String.class);
-                // 浏览接口的响应体形如 { data: [...], total, limit, offset }
                 return parse(raw, PagedResponse.class, "浏览");
             });
         } catch (RuntimeException e) {
@@ -220,13 +215,7 @@ public class BangumiClient {
 
     /**
      * 带一次重试地执行 Bangumi 请求。
-     *
-     * <p>为什么不只是调大超时：跨境链路的问题不是「慢」而是「时快时慢」，
-     * 单纯调超时只能把快速失败变成慢速失败。反代对 GET 有 10 分钟缓存，
-     * 重试大概率命中缓存或换一个边缘节点，成本很低。
-     *
-     * <p>只重试可恢复的错误：网络/超时、5xx、429，以及「响应体不是合法 JSON」
-     * （反代偶尔会回 HTML 错误页）；其它 4xx 是参数问题，重试没有意义。
+     * 仅重试可恢复故障：网络/超时、5xx、429 及非合法 JSON（如反代 200+HTML 错误页）；其余 4xx 不重试。
      */
     private <T> T retry(String label, Supplier<T> call) {
         RuntimeException last = null;
@@ -268,7 +257,7 @@ public class BangumiClient {
             // 4xx 里只有 429 值得重试，其余是参数/鉴权问题
             return e instanceof HttpClientErrorException.TooManyRequests;
         }
-        // 反代回 HTML 错误页时，RestClient 会抛基类异常；这类也重试一次
+        // 其余 RestClient 传输/解码异常也重试一次
         return e instanceof RestClientException;
     }
 

@@ -29,7 +29,6 @@ class SeriesKnowledgeTest {
                 "token");
     }
 
-    /** 构造一个返回固定数据的 TMDB 客户端。 */
     private static TmdbClient fakeTmdb(List<TmdbClient.Episode> episodes) {
         TmdbClient.SeriesHit hit = new TmdbClient.SeriesHit(1, "无职转生", "Mushoku Tensei", "2021-01-11", "");
         TmdbClient.SeriesDetail detail = new TmdbClient.SeriesDetail(
@@ -79,7 +78,7 @@ class SeriesKnowledgeTest {
     void 变体包含同音字写法() {
         var variants = SeriesKnowledge.variantsOf("艾莉丝");
         assertThat(variants).contains("艾莉丝");
-        // 这三个是 TMDB 实际出现过的写法
+        // TMDB 同一季内同时出现过「艾莉丝」与「爱丽丝」
         assertThat(variants).as("必须覆盖「爱丽丝」，否则第 8/9 集会漏")
                 .contains("爱丽丝");
     }
@@ -93,8 +92,7 @@ class SeriesKnowledgeTest {
 
     @Test
     void 只有一个可替换字时只多一个变体() {
-        // 「鲁迪乌斯」里只有「斯」在同音表（→丝），所以恰好两个变体。
-        // 这条断言的意图是「不要无脑展开」：3 个字里有 1 个可替换 → 2 个变体，不是 2^3。
+        // 「鲁迪乌斯」4 个字中仅「斯」在同音表（→丝），恰好 2 个变体，而非无脑展开 2^4
         var variants = SeriesKnowledge.variantsOf("鲁迪乌斯");
         assertThat(variants).contains("鲁迪乌斯").contains("鲁迪乌丝");
         assertThat(variants).hasSize(2);

@@ -44,7 +44,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
  * </pre>
  *
  * <p><b>无状态设计</b>：每次请求用上游传来的历史临时构造一份 ChatMemory，只服务于本次调用，
- * 不跨请求保留。历史窗口由上游（anime-chat-server）决定，这里不再二次裁剪，
+ * 不跨请求保留。历史窗口由上游（anime-chat/server）决定，这里不再二次裁剪，
  * 避免两处各裁一次导致上下文莫名丢失。
  */
 @Service
@@ -132,13 +132,8 @@ public class ChatService {
         try {
             List<ChatMessage> history = toHistory(messages.subList(0, messages.size() - 1));
 
-            // 只服务于本次请求的记忆。
-            //
-            // ⚠️ 窗口大小必须覆盖「本轮 user + 全部工具往返」，否则模型会在工具返回后**丢掉用户的问题**：
-            //    一次工具往返要占 3 个槽 —— user、ai(toolCall)、toolResult。
-            //    曾经写成 history.size() + 2，单轮请求时窗口只有 2：
-            //    toolResult 一进来就把 user 挤出去，第二次请求的上下文里只剩「工具调用+结果」，
-            //    模型于是答非所问地重新打招呼（实测踩到）。下面按最大工具轮数预留。
+            // 窗口必须覆盖「历史 + 本轮 user (1) + 全部工具往返 (2 * MAX_TOOL_ROUNDS：ai(toolCall) + toolResult)」。
+            // 若窗口过小，toolResult 进入会把本轮 user 挤出，导致模型答非所问。
             int window = history.size() + 1 + 2 * MAX_TOOL_ROUNDS;
             MessageWindowChatMemory memory = MessageWindowChatMemory.withMaxMessages(window);
             if (!history.isEmpty()) {
@@ -149,20 +144,10 @@ public class ChatService {
                     .streamingChatModel(streamingChatModel)
                     .chatMemory(memory)
                     .tools(animeTools)
-                    // 兜住失控的工具循环：它与上面的窗口大小是**一对**，
-                    // 少了这个上限，模型可以一直调工具，窗口再大也会被顶掉。
+                    // 限制最大工具往返轮数，与上方窗口预留配对，防止失控循环顶掉上下文
                     .maxToolCallingRoundTrips(MAX_TOOL_ROUNDS)
-                    /*
-                     * 工具失败时的**兜底话术**。
-                     *
-                     * 默认行为是把原始异常塞回模型 —— 实测 Bangumi 网关返 500 时，
-                     * 模型收到的是一整坨 nginx 的 HTML，它既看不懂、又以为该重试，
-                     * 于是连调 5 次 search_anime，最后整轮对话以
-                     * `exceeded 5 tool calling round trips` 报错收场，用户一个字都没看到。
-                     *
-                     * 这里换成一句**模型能照做**的指令：说清什么坏了、要求停止重试、
-                     * 并明确禁止编造。上游抖动时用户看到的是人话而不是技术栈。
-                     */
+                    // 工具异常时向模型返回可读指令而非原始异常（如上游 500 HTML），
+                    // 避免模型看不懂报错而反复重试直至撞上工具上限。
                     .toolExecutionErrorHandler((error, context) -> {
                         String tool = context.toolExecutionRequest() == null
                                 ? "番剧工具"
@@ -246,10 +231,10 @@ public class ChatService {
     }
 
     /**
-     * 拒答文案。要求：短、不爹味、说清只聊动漫，并给一个**可执行**的引导。
+     * 拒答文案：简短说明只聊动漫，并给出可执行引导。
      *
-     * <p>按原因分两版：越权/身份类是「不参与这类设定」，跑题类是「换个动漫问题」。
-     * 只有前三种 reason 会走到这里（EMPTY / ANIME_SIGNAL / NO_SIGNAL 都是放行）。
+     * <p>仅拦截类 reason（{@code INJECTION_ATTEMPT} / {@code IDENTITY_PROBE} / {@code OUT_OF_SCOPE}）
+     * 会走到这里。
      */
     private static String scopeRejectionText(TopicScopeGuard.Reason reason) {
         return switch (reason) {
@@ -323,12 +308,8 @@ public class ChatService {
         return payload;
     }
 
-    /** 把 JSON 字符串还原成对象，避免在 SSE 里嵌套一层转义字符串。 */
     /**
-     * 把异常压成一句短文本。
-     *
-     * <p>必须短：这段文本会进入模型上下文，把 nginx 那几百字节 HTML 塞进去
-     * 既浪费 token 又干扰判断；只要让模型知道「什么类型的故障」就够了。
+     * 把异常压成短文本，避免大段 HTML/堆栈挤占模型上下文。
      */
     private static String briefReason(Throwable error) {
         Throwable root = error;
@@ -340,6 +321,7 @@ public class ChatService {
         return name + ": " + trimmed.substring(0, Math.min(80, trimmed.length()));
     }
 
+    /** 把 JSON 字符串还原成对象，避免在 SSE 里嵌套一层转义字符串。 */
     private Object jsonOrRaw(String json) {
         if (json == null || json.isBlank()) {
             return null;
@@ -363,7 +345,6 @@ public class ChatService {
     private String annotateTags(String raw) {
         if (!StringUtils.hasText(raw)) return raw;
         try {
-            // 解析出所有 `id:title` 里的 id
             List<Integer> ids = new ArrayList<>();
             for (String line : raw.split("\\R")) {
                 int close = line.indexOf('】');

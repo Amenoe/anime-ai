@@ -14,11 +14,11 @@ public final class SseEvent {
     public static final String TOOL_CALL = "tool-call";
     /** 工具执行完成：{"name":"search_anime","failed":false,"subjects":[...]} */
     public static final String TOOL_RESULT = "tool-result";
-    /** token 用量：{"promptTokens":812,"completionTokens":233} */
+    /** token 用量：{"promptTokens":812,"completionTokens":233,"totalTokens":1045} */
     public static final String USAGE = "usage";
     /** 出错：{"message":"..."} */
     public static final String ERROR = "error";
-    /** 结束：{"conversationId":"...","finishReason":"STOP"} */
+    /** 结束：{"conversationId":"...","finishReason":"STOP","model":"deepseek-flash"} */
     public static final String DONE = "done";
 
     private SseEvent() {}
