@@ -98,6 +98,41 @@ class BangumiClientRetryTest {
         assertThat(cards).isEmpty();
     }
 
+    @Test
+    void 单番详情优先排主角且角色接口失败不影响主信息() {
+        String detailBody = "{\"id\":445905,\"name\":\"勇者刑に処す\",\"name_cn\":\"判处勇者刑\","
+                + "\"date\":\"2026-01-03\",\"total_episodes\":12,"
+                + "\"rating\":{\"score\":6.7,\"rank\":4260},"
+                + "\"meta_tags\":[\"TV\",\"奇幻\"],"
+                + "\"tags\":[{\"name\":\"战斗\",\"count\":100}],"
+                + "\"summary\":\"完整简介内容\"}";
+        String charsBody = "["
+                + "{\"id\":1,\"name\":\"龙套甲\",\"relation\":\"客串\"},"
+                + "{\"id\":2,\"name\":\"赛罗\",\"relation\":\"主角\"},"
+                + "{\"id\":3,\"name\":\"队友乙\",\"relation\":\"配角\"},"
+                + "{\"id\":4,\"name\":\"泰奥莉塔\",\"relation\":\"主角\"}"
+                + "]";
+        statuses = new int[] {200, 200};
+        bodies = new String[] {detailBody, charsBody};
+        contentTypes = new String[] {"application/json", "application/json"};
+
+        var detail = newClient().getSubjectDetail(445905L);
+        assertThat(detail).isPresent();
+        assertThat(detail.get().episodes()).isEqualTo(12);
+        assertThat(detail.get().fullSummary()).isEqualTo("完整简介内容");
+        assertThat(detail.get().characters())
+                .extracting(BangumiClient.CharacterBrief::name)
+                .containsExactly("赛罗", "泰奥莉塔", "队友乙", "龙套甲");
+
+        // 角色接口返回 404 时，主信息仍应正常返回
+        hits.set(0);
+        statuses = new int[] {200, 404};
+        bodies = new String[] {detailBody, "{\"title\":\"not found\"}"};
+        var degraded = newClient().getSubjectDetail(445905L);
+        assertThat(degraded).isPresent();
+        assertThat(degraded.get().characters()).isEmpty();
+    }
+
     private BangumiClient newClient() {
         String baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
         AiProperties props = new AiProperties(

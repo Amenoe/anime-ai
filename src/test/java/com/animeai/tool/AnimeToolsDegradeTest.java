@@ -60,11 +60,13 @@ class AnimeToolsDegradeTest {
                 throw new IllegalStateException("qdrant down");
             }
         };
-        AnimeTools tools = new AnimeTools(null, providerOf(broken), null, props(true));
+        KnowledgeTools tools = new KnowledgeTools(providerOf(broken), props(true));
 
+        assertThat(tools.isAvailable()).isTrue();
         List<AnimeCard> result = tools.searchKnowledge("时间循环 悬疑", 5);
 
         assertThat(result).as("检索失败时必须返回空结果，让对话继续").isEmpty();
+        assertThat(tools.isAvailable()).as("异常后进入短暂熔断，避免后续重复空跑").isFalse();
     }
 
     @Test
@@ -75,15 +77,17 @@ class AnimeToolsDegradeTest {
                 throw new AssertionError("ai.retrieval.enabled=false 时不该调用 retrieve");
             }
         };
-        AnimeTools tools = new AnimeTools(null, providerOf(shouldNotBeCalled), null, props(false));
+        KnowledgeTools tools = new KnowledgeTools(providerOf(shouldNotBeCalled), props(false));
 
+        assertThat(tools.isAvailable()).isFalse();
         assertThat(tools.searchKnowledge("任意查询", 5)).isEmpty();
     }
 
     @Test
     void 未配置knowledge时返回空而不是抛空指针() {
-        AnimeTools tools = new AnimeTools(null, providerOf(null), null, props(true));
+        KnowledgeTools tools = new KnowledgeTools(providerOf(null), props(true));
 
+        assertThat(tools.isAvailable()).isFalse();
         assertThat(tools.searchKnowledge("任意查询", 5)).isEmpty();
     }
 
@@ -99,8 +103,9 @@ class AnimeToolsDegradeTest {
                         Map.of("name_cn", "命运石之门", "name", "STEINS;GATE", "rating", 8.8, "rank", 8)));
             }
         };
-        AnimeTools tools = new AnimeTools(null, providerOf(working), null, props(true));
+        KnowledgeTools tools = new KnowledgeTools(providerOf(working), props(true));
 
+        assertThat(tools.isAvailable()).isTrue();
         List<AnimeCard> result = tools.searchKnowledge("时间循环 悬疑", 5);
 
         assertThat(result).hasSize(1);
@@ -117,7 +122,7 @@ class AnimeToolsDegradeTest {
                 return List.of();
             }
         };
-        AnimeTools tools = new AnimeTools(null, providerOf(working), null, props(true));
+        KnowledgeTools tools = new KnowledgeTools(providerOf(working), props(true));
 
         tools.searchKnowledge("查询", 999);
         tools.searchKnowledge("查询", 0);
