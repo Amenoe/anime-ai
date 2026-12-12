@@ -100,4 +100,20 @@ class BangumiClientTest {
         System.out.println("[bangumi.browse 2023-10] " + cards.stream()
                 .map(c -> c.nameCn() + "(" + c.score() + ")").toList());
     }
+
+    @Test
+    void 单番详情应返回完整简介与主要角色() {
+        var detail = newClient().getSubjectDetail(445905L);
+
+        assertThat(detail).isPresent();
+        assertThat(detail.get().card().nameCn()).contains("判处勇者刑");
+        assertThat(detail.get().fullSummary()).isNotBlank();
+        assertThat(detail.get().fullSummary().length()).isGreaterThan(120);
+        assertThat(detail.get().characters()).isNotEmpty();
+
+        System.out.println("[bangumi.detail 445905] " + detail.get().card().nameCn()
+                + " / 简介长度=" + detail.get().fullSummary().length()
+                + " / 角色=" + detail.get().characters().stream()
+                        .map(c -> c.name() + "(" + c.relation() + ")").toList());
+    }
 }

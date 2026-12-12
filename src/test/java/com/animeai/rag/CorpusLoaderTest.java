@@ -20,6 +20,8 @@ class CorpusLoaderTest {
                 new BangumiClient.Images(null, null, null, "https://example.com/s.jpg", null),
                 new BangumiClient.Rating(12, 10000, 8.8),
                 "2011-04-06",
+                24,
+                24,
                 List.of(new BangumiClient.Tag("轮回", 100), new BangumiClient.Tag("悬疑", 80)),
                 List.of("TV", "科幻", "游戏改"),
                 "秋叶原的微波炉时间机器。");
