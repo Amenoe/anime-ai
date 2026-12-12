@@ -44,9 +44,13 @@ public class BangumiClient {
     /** 条目类型：2 = 动画 */
     private static final int TYPE_ANIME = 2;
 
-    /** 简介截断长度：控制上下文 token 开销 */
-    private static final int MAX_SUMMARY_CHARS = 120;
-    private static final int MAX_TAGS = 5;
+    /** 简介截断长度：放宽至 350 字，避免长简介在核心设定/女主信息出现前被截断 */
+    private static final int MAX_SUMMARY_CHARS = 350;
+    private static final int MAX_TAGS = 10;
+    /** 单番详情接口的裁剪上限：既保留完整设定/主要角色，又防超长条目撑爆上下文 */
+    private static final int MAX_DETAIL_SUMMARY_CHARS = 1500;
+    private static final int MAX_DETAIL_TAGS = 15;
+    private static final int MAX_DETAIL_CHARACTERS = 12;
 
     /**
      * 一次调用最多尝试次数（首次 + 重试 1 次）。
@@ -211,6 +215,101 @@ public class BangumiClient {
         }
     }
 
+    /**
+     * 获取单部番剧的完整详情与主要角色（{@code GET /v0/subjects/{id}} + {@code /characters}）。
+     *
+     * <p>用于模糊找番圈出高疑似候选后做二次核对：拿到未截断简介、完整标签与主角列表。
+     * 角色接口失败时降级为空列表，不拖垮详情主信息。
+     */
+    public java.util.Optional<SubjectDetail> getSubjectDetail(long subjectId) {
+        if (subjectId <= 0) {
+            return java.util.Optional.empty();
+        }
+        Subject subject;
+        try {
+            subject = retry("GET /v0/subjects/" + subjectId, () -> {
+                String raw = client.get()
+                        .uri("/v0/subjects/{id}", subjectId)
+                        .retrieve()
+                        .body(String.class);
+                return parse(raw, Subject.class, "条目详情");
+            });
+        } catch (RuntimeException e) {
+            log.warn("bangumi 条目详情失败（已重试 {} 次）: id={} err={}", MAX_ATTEMPTS - 1, subjectId, e.toString());
+            return java.util.Optional.empty();
+        }
+        if (subject == null) {
+            return java.util.Optional.empty();
+        }
+
+        List<CharacterBrief> characters = fetchCharacters(subjectId);
+        List<String> metaTags = subject.metaTags() == null ? List.of() : subject.metaTags().stream()
+                .filter(t -> t != null && !t.isBlank())
+                .distinct()
+                .toList();
+        List<String> allTags = subject.tags() == null ? List.of() : subject.tags().stream()
+                .map(Tag::name)
+                .filter(n -> n != null && !n.isBlank())
+                .limit(MAX_DETAIL_TAGS)
+                .toList();
+        Integer episodes = subject.totalEpisodes() != null && subject.totalEpisodes() > 0
+                ? subject.totalEpisodes()
+                : (subject.eps() != null && subject.eps() > 0 ? subject.eps() : null);
+
+        return java.util.Optional.of(new SubjectDetail(
+                toCard(subject),
+                truncate(subject.summary(), MAX_DETAIL_SUMMARY_CHARS),
+                episodes,
+                metaTags,
+                allTags,
+                characters));
+    }
+
+    private List<CharacterBrief> fetchCharacters(long subjectId) {
+        try {
+            List<RelatedCharacter> rawList = retry("GET /v0/subjects/" + subjectId + "/characters", () -> {
+                String raw = client.get()
+                        .uri("/v0/subjects/{id}/characters", subjectId)
+                        .retrieve()
+                        .body(String.class);
+                return parseCharacterList(raw);
+            });
+            if (rawList == null || rawList.isEmpty()) {
+                return List.of();
+            }
+            return rawList.stream()
+                    .filter(c -> c != null && !isBlank(c.name()))
+                    .sorted((a, b) -> Integer.compare(relationPriority(a.relation()), relationPriority(b.relation())))
+                    .limit(MAX_DETAIL_CHARACTERS)
+                    .map(c -> new CharacterBrief(c.name().trim(), isBlank(c.relation()) ? "角色" : c.relation().trim()))
+                    .toList();
+        } catch (RuntimeException e) {
+            log.warn("bangumi 角色列表失败（降级为空）: id={} err={}", subjectId, e.toString());
+            return List.of();
+        }
+    }
+
+    private static int relationPriority(String relation) {
+        if (relation == null) return 3;
+        if (relation.contains("主角")) return 0;
+        if (relation.contains("配角")) return 1;
+        return 2;
+    }
+
+    private static List<RelatedCharacter> parseCharacterList(String raw) {
+        if (raw == null || raw.isBlank()) {
+            throw new BangumiResponseException("角色列表 返回空响应体");
+        }
+        try {
+            return Json.MAPPER.readValue(
+                    raw,
+                    Json.MAPPER.getTypeFactory().constructCollectionType(List.class, RelatedCharacter.class));
+        } catch (Exception e) {
+            log.warn("bangumi 角色列表响应解析失败: {} | 原始响应前 800 字: {}", e.toString(), abbreviate(raw, 800));
+            throw new BangumiResponseException("角色列表 响应不是合法 JSON", e);
+        }
+    }
+
     // ── 重试与解析 ──────────────────────────────────────────────
 
     /**
@@ -352,9 +451,24 @@ public class BangumiClient {
             Images images,
             Rating rating,
             String date,
+            Integer eps,
+            @JsonProperty("total_episodes") Integer totalEpisodes,
             List<Tag> tags,
             @JsonProperty("meta_tags") List<String> metaTags,
             String summary) {}
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record RelatedCharacter(long id, String name, String relation) {}
+
+    public record CharacterBrief(String name, String relation) {}
+
+    public record SubjectDetail(
+            AnimeCard card,
+            String fullSummary,
+            Integer episodes,
+            List<String> metaTags,
+            List<String> allTags,
+            List<CharacterBrief> characters) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record Images(String large, String common, String medium, String small, String grid) {}
