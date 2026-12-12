@@ -12,6 +12,7 @@ import com.animeai.model.AnimeCard;
 import com.animeai.support.Json;
 import com.animeai.rag.KnowledgeService;
 import com.animeai.tool.AnimeTools;
+import com.animeai.tool.KnowledgeTools;
 
 import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.ChatMessage;
@@ -27,6 +28,7 @@ import dev.langchain4j.service.tool.ToolExecution;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
@@ -78,17 +80,20 @@ public class ChatService {
 
     private final StreamingChatModel streamingChatModel;
     private final AnimeTools animeTools;
+    private final KnowledgeTools knowledgeTools;
     private final KnowledgeService knowledgeService;
     private final AiProperties props;
 
     public ChatService(
             StreamingChatModel streamingChatModel,
             AnimeTools animeTools,
-            KnowledgeService knowledgeService,
+            KnowledgeTools knowledgeTools,
+            ObjectProvider<KnowledgeService> knowledgeService,
             AiProperties props) {
         this.streamingChatModel = streamingChatModel;
         this.animeTools = animeTools;
-        this.knowledgeService = knowledgeService;
+        this.knowledgeTools = knowledgeTools;
+        this.knowledgeService = knowledgeService.getIfAvailable();
         this.props = props;
     }
 
@@ -140,10 +145,16 @@ public class ChatService {
                 memory.set(history);
             }
 
+            List<Object> registeredTools = new ArrayList<>(2);
+            registeredTools.add(animeTools);
+            if (knowledgeTools.isAvailable()) {
+                registeredTools.add(knowledgeTools);
+            }
+
             AnimeAssistant assistant = AiServices.builder(AnimeAssistant.class)
                     .streamingChatModel(streamingChatModel)
                     .chatMemory(memory)
-                    .tools(animeTools)
+                    .tools(registeredTools)
                     // 限制最大工具往返轮数，与上方窗口预留配对，防止失控循环顶掉上下文
                     .maxToolCallingRoundTrips(MAX_TOOL_ROUNDS)
                     // 工具异常时向模型返回可读指令而非原始异常（如上游 500 HTML），
@@ -279,6 +290,8 @@ public class ChatService {
         }
         if (result instanceof List<?> list && !list.isEmpty() && list.get(0) instanceof AnimeCard) {
             payload.put("subjects", list);
+        } else if (result instanceof AnimeTools.AnimeDetail detail && detail.card() != null) {
+            payload.put("subjects", List.of(detail.card()));
         } else {
             payload.put("result", result);
         }
@@ -343,7 +356,7 @@ public class ChatService {
      * <p>取不到标签时原样返回（保留标题），绝不因为查标签失败让对话失败。
      */
     private String annotateTags(String raw) {
-        if (!StringUtils.hasText(raw)) return raw;
+        if (!StringUtils.hasText(raw) || knowledgeService == null) return raw;
         try {
             List<Integer> ids = new ArrayList<>();
             for (String line : raw.split("\\R")) {

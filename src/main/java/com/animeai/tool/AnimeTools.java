@@ -1,12 +1,10 @@
 package com.animeai.tool;
 
 import java.util.List;
-import java.util.Map;
 
-import com.animeai.config.AiProperties;
 import com.animeai.model.AnimeCard;
-import com.animeai.rag.KnowledgeHit;
-import com.animeai.rag.KnowledgeService;
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonInclude;
 
 import dev.langchain4j.agent.tool.P;
 import dev.langchain4j.agent.tool.Tool;
@@ -14,15 +12,15 @@ import dev.langchain4j.agent.tool.Tool;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
-import org.springframework.beans.factory.ObjectProvider;
 
 /**
- * 暴露给大模型的 5 个番剧工具（见 ../anime-chat/docs/AI.md §2.3）：
+ * 暴露给大模型的常驻番剧工具（见 ../anime-chat/docs/AI.md §2.3）：
  * <ul>
- *   <li>Bangumi 结构化查询：{@code browse_anime} / {@code search_anime}</li>
- *   <li>向量语义检索：{@code search_knowledge}（模糊回忆、剧情/氛围描述）</li>
+ *   <li>Bangumi 结构化查询：{@code browse_anime} / {@code search_anime} / {@code get_anime_detail}</li>
  *   <li>TMDB 分集检索：{@code series_outline} / {@code find_character_episodes}</li>
  * </ul>
+ *
+ * <p>向量语义检索 {@code search_knowledge} 位于 {@link KnowledgeTools}，仅在知识库可用时注册。
  */
 @Component
 public class AnimeTools {
@@ -35,19 +33,11 @@ public class AnimeTools {
     private static final String FALLBACK_KEYWORD = "动画";
 
     private final BangumiClient bangumi;
-    private final KnowledgeService knowledge;
     private final SeriesKnowledge series;
-    private final AiProperties props;
 
-    public AnimeTools(
-            BangumiClient bangumi,
-            ObjectProvider<KnowledgeService> knowledge,
-            SeriesKnowledge series,
-            AiProperties props) {
+    public AnimeTools(BangumiClient bangumi, SeriesKnowledge series) {
         this.bangumi = bangumi;
-        this.knowledge = knowledge.getIfAvailable();
         this.series = series;
-        this.props = props;
     }
 
     @Tool(name = "search_anime", value = """
@@ -79,34 +69,34 @@ public class AnimeTools {
         return cards;
     }
 
-    @Tool(name = "search_knowledge", value = """
-            用语义向量检索番剧简介和标签，适合用户想不起作品名、只记得人物设定、剧情或氛围的场景。
-            例如「主角是红发剑士，结局很虐」「时间循环的悬疑番」。
-            已知作品名、评分、年份或榜单排序请使用 search_anime / browse_anime。
-            如果没有相关结果，不要编造番剧名称。
+    @Tool(name = "get_anime_detail", value = """
+            按 Bangumi 条目 ID 获取单部番剧的完整简介、完整标签、集数与主要角色列表。
+            适用场景：在模糊找番或确认候选时，列表里的简介不够详细，需要核对完整世界观、女主/主角名字或设定细节。
+            注意：subjectId 必须来自前面 search_anime / browse_anime / search_knowledge 返回的真实 id，不要凭记忆填 id；
+            单轮里只对最可疑的 1–2 部调用即可，避免过多外部请求拖慢回复。
             """)
-    public List<AnimeCard> searchKnowledge(
-            @P("自然语言描述，例如「时间循环 悬疑」或「红发剑士 结局很虐」") String query,
-            @P(value = "返回条数，默认 8，最多 20", required = false) Integer limit) {
-        if (knowledge == null) {
-            log.warn("search_knowledge 被调用但 embedding 未配置");
-            return List.of();
-        }
-        // 两级降级：检索是增强能力，不能拖垮对话主链路。
-        // 1) ai.retrieval.enabled=false 时直接跳过（不消耗 embedding）；
-        // 2) 运行时任何异常降级为空结果，避免 Qdrant/embedding 抖动导致整轮对话 500。
-        if (props.retrieval() != null && Boolean.FALSE.equals(props.retrieval().enabled())) {
-            log.warn("search_knowledge 已被 ai.retrieval.enabled=false 关闭，跳过检索");
-            return List.of();
-        }
-        int effectiveLimit = normalizeLimit(limit);
-        try {
-            List<KnowledgeHit> hits = knowledge.retrieve(query, effectiveLimit, Map.of());
-            return hits.stream().map(AnimeTools::toCard).toList();
-        } catch (RuntimeException e) {
-            log.warn("search_knowledge 检索失败，降级为无结果（对话应继续）: {}", e.toString());
-            return List.of();
-        }
+    public AnimeDetail getAnimeDetail(
+            @P("Bangumi 条目 ID，必须来自前面工具返回结果中的 id") long subjectId) {
+        log.debug("getAnimeDetail subjectId={}", subjectId);
+        return bangumi.getSubjectDetail(subjectId)
+                .map(detail -> {
+                    AnimeCard card = detail.card();
+                    return new AnimeDetail(
+                            card.id(),
+                            card.name(),
+                            card.nameCn(),
+                            card.date(),
+                            detail.episodes(),
+                            card.score(),
+                            card.rank(),
+                            detail.metaTags(),
+                            detail.allTags(),
+                            detail.fullSummary(),
+                            detail.characters(),
+                            null,
+                            card);
+                })
+                .orElseGet(() -> AnimeDetail.notFound(subjectId));
     }
 
     @Tool(
@@ -144,29 +134,42 @@ public class AnimeTools {
         return series.seriesOutline(title, season, seasons);
     }
 
-    private static AnimeCard toCard(KnowledgeHit hit) {
-        Map<String, Object> p = hit.payload();
-        return new AnimeCard(
-                hit.subjectId(),
-                stringValue(p.get("name"), "#" + hit.subjectId()),
-                stringValue(p.get("name_cn"), stringValue(p.get("name"), "#" + hit.subjectId())),
-                stringValue(p.get("cover"), null),
-                numberValue(p.get("rating")),
-                integerValue(p.get("rank")),
-                stringValue(p.get("date"), null),
-                stringList(p.get("tags")),
-                hit.text());
-    }
+    /**
+     * 给模型看的单番详情结果；附带 {@code @JsonIgnore} 的 {@link AnimeCard} 供 SSE 事件透传给前端渲染封面卡片，
+     * 避免模型跨轮次直接调用 {@code get_anime_detail} 时当轮缺少卡片。
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record AnimeDetail(
+            Long id,
+            String name,
+            String nameCn,
+            String date,
+            Integer episodes,
+            Double score,
+            Integer rank,
+            List<String> metaTags,
+            List<String> tags,
+            String fullSummary,
+            List<BangumiClient.CharacterBrief> characters,
+            String message,
+            @JsonIgnore AnimeCard card) {
 
-    private static String stringValue(Object value, String fallback) {
-        return value == null || String.valueOf(value).isBlank() ? fallback : String.valueOf(value);
-    }
-
-    private static Double numberValue(Object value) { return value instanceof Number n ? n.doubleValue() : null; }
-    private static Integer integerValue(Object value) { return value instanceof Number n ? n.intValue() : null; }
-    private static List<String> stringList(Object value) {
-        if (!(value instanceof List<?> list)) return List.of();
-        return list.stream().map(String::valueOf).toList();
+        static AnimeDetail notFound(long subjectId) {
+            return new AnimeDetail(
+                    subjectId,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    "未查到 id=" + subjectId + " 的番剧条目，请确认 id 来自前面的工具返回，不要编造 id。",
+                    null);
+        }
     }
 
     @Tool(name = "browse_anime", value = """
